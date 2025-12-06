@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>我要出神图</title>
+    <style>
+        /* ============ 全局基础设置 ============ */
+        body {
+            margin: 0; padding: 0;
+            background-color: #333; 
+            font-family: "Microsoft YaHei", sans-serif;
+            overflow: hidden; 
+            touch-action: none;
+            user-select: none; -webkit-user-select: none;
+            width: 100vw;
+            height: 100vh; 
+            height: 100dvh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* ============ 核心容器 ============ */
+        #mobile-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background-color: #ffe8cd; 
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        /* ============ PC端适配 ============ */
+        @media screen and (min-width: 600px) {
+            #mobile-wrapper {
+                width: 420px; 
+                height: 90vh; 
+                max-height: 850px; 
+                min-height: 600px; 
+                border-radius: 20px; 
+                box-shadow: 0 0 50px rgba(0,0,0,0.5); 
+            }
+        }
+
+        /* ============ 头部 (标题+分数) ============ */
+        #header {
+            position: relative; 
+            width: 100%;
+            height: 80px; /* 稍微增高一点，容纳顶部元素 */
+            padding-top: 15px; 
+            text-align: center;
+            color: #5d4037; 
+            z-index: 20; 
+            flex-shrink: 0; 
+            pointer-events: none; /* 让头部不阻挡点击，但里面的按钮需要开启 */
+        }
+
+        h1 { margin: 0; font-size: 20px; text-shadow: 1px 1px 0 rgba(255,255,255,0.5); opacity: 0.8; }
+        
+        #score-board {
+            font-size: 42px; font-weight: bold; color: #ff5500;
+            margin-top: 0px; text-shadow: 2px 2px 0px #fff;
+            transition: transform 0.1s;
+        }
+
+        /* ============ 左上角：下一个提示 ============ */
+        #next-fruit-panel {
+            position: absolute; 
+            top: 15px; 
+            left: 15px; /* 放在左边 */
+            width: 60px; height: 70px;
+            background: rgba(255, 255, 255, 0.9);
+            border: 2px solid #5d4037; border-radius: 10px;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            z-index: 30; 
+            pointer-events: auto; /* 允许交互(虽然这个只是展示) */
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        #next-label { font-size: 10px; color: #5d4037; margin-bottom: 2px; font-weight: bold; }
+        #next-img { width: 35px; height: 35px; border-radius: 50%; border: 1px solid #ddd; object-fit: cover; }
+
+        /* ============ 右上角：炸弹按钮 ============ */
+        #bomb-btn {
+            position: absolute; 
+            top: 15px; 
+            right: 15px; /* 放在右边 */
+            width: 60px; height: 60px;
+            background: #333; border: 3px solid #fff;
+            border-radius: 50%;
+            color: #fff; font-size: 24px;
+            display: flex; justify-content: center; align-items: center;
+            cursor: pointer; z-index: 50;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            transition: transform 0.1s;
+            pointer-events: auto;
+        }
+        #bomb-btn:active { transform: scale(0.9); }
+        #bomb-btn.active { background: #ff0000; animation: pulse 0.5s infinite; }
+        #bomb-btn.disabled { opacity: 0.5; cursor: not-allowed; background: #555; }
+        
+        #bomb-count {
+            position: absolute; top: -5px; right: -5px;
+            background: red; color: white;
+            font-size: 12px; width: 20px; height: 20px;
+            border-radius: 50%; display: flex;
+            justify-content: center; align-items: center;
+            border: 1px solid white;
+            font-weight: bold;
+        }
+
+        /* ============ 游戏区域 ============ */
+        #game-area {
+            position: relative;
+            width: 95%; 
+            max-width: 400px;
+            flex: 1; /* 自动占满剩余空间 */
+            min-height: 0; 
+            
+            /* 底部留出安全距离即可 */
+            margin: 0 0 20px 0; 
+            margin-bottom: calc(20px + env(safe-area-inset-bottom));
+
+            border: 4px solid #5d4037;
+            background-color: #fff8f0;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+        }
+
+        #deadline {
+            position: absolute; top: 100px; left: 0;
+            width: 100%; height: 2px;
+            border-top: 2px dashed rgba(255, 0, 0, 0.4);
+            pointer-events: none; z-index: 10;
+            transition: opacity 0.2s;
+        }
+        .deadline-active { border-top: 2px solid red !important; box-shadow: 0 0 15px red; }
+
+        .fruit-dom {
+            position: absolute; top: 0; left: 0;
+            border-radius: 50%; overflow: hidden;
+            box-sizing: border-box;
+            border: 2px solid rgba(255,255,255,0.8);
+            transform-origin: center center;
+            will-change: transform; z-index: 1;
+        }
+        .fruit-dom img {
+            width: 100%; height: 100%; object-fit: cover;
+            display: block; pointer-events: none;
+        }
+
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 0, 0, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(255, 0, 0, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 0, 0, 0); } }
+
+        .combo-text {
+            position: absolute; pointer-events: none;
+            color: #ffcc00; font-size: 24px; font-weight: 900;
+            text-shadow: 2px 2px 0 #ff5500;
+            animation: floatUp 0.8s forwards; z-index: 50;
+        }
+
+        .reward-text {
+            position: absolute; pointer-events: none;
+            color: #00ff00; font-size: 30px; font-weight: 900;
+            text-shadow: 2px 2px 0 #005500;
+            z-index: 60;
+        }
+
+        .particle {
+            position: absolute; width: 6px; height: 6px;
+            border-radius: 50%; pointer-events: none;
+            z-index: 40;
+        }
+
+        @keyframes floatUp { 0% { transform: translateY(0) scale(1); opacity: 1; } 100% { transform: translateY(-50px) scale(1.5); opacity: 0; } }
+
+        .overlay-layer {
+            position: absolute; top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            z-index: 100;
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+            color: white;
+        }
+        #start-screen { background: rgba(255, 248, 240, 0.96); color: #5d4037; }
+        #game-over-screen { display: none; }
+        #win-screen { display: none; background: rgba(255, 215, 0, 0.95); color: #5d4037; }
+        #win-screen h2 { font-size: 44px; color: #d32f2f; text-shadow: 2px 2px 0 #fff; margin-bottom: 10px; }
+        
+        .btn {
+            padding: 15px 50px; background: #ff5500; color: white;
+            border: none; border-radius: 50px; font-size: 20px; font-weight: bold;
+            cursor: pointer; box-shadow: 0 6px 0 #cc4400; transition: transform 0.1s;
+            margin-top: 15px;
+        }
+        .btn[disabled] { background: #9e9e9e; box-shadow: none; cursor: wait; }
+        .btn:active { transform: translateY(4px); box-shadow: 0 2px 0 #cc4400; }
+
+        .intro-box {
+            background: rgba(255, 255, 255, 0.5); padding: 20px; border-radius: 15px;
+            margin-bottom: 10px; border: 2px solid #5d4037;
+            text-align: left; font-size: 14px; line-height: 1.8; color: #5d4037; max-width: 80%;
+        }
+        .intro-box li { list-style: none; }
+
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
+</head>
+<body>
+
+    <div id="mobile-wrapper">
+        
+        <div id="header">
+            <div id="next-fruit-panel">
+                <span id="next-label">NEXT</span>
+                <img id="next-img" src="" alt="?">
+            </div>
+
+            <h1>我要出神图</h1>
+            <div id="score-board">0</div>
+
+            <div id="bomb-btn" onclick="toggleBomb()">
+                💣
+                <div id="bomb-count">5</div>
+            </div>
+        </div>
+
+        <div id="game-area">
+            <div id="deadline"></div>
+            
+            <div id="start-screen" class="overlay-layer">
+                <h2 style="color:#ff5500; font-size: 32px; margin-bottom: 10px;">📸 合成神图</h2>
+                <div class="intro-box">
+                    <li>🏆 <strong>目标</strong>：合成第11级【神图】获得胜利！</li>
+                    <li>💣 <strong>道具</strong>：初始5炸弹，上限10个</li>
+                    <li>🎁 <strong>奖励</strong>：5连击+1炸弹，10连击+3炸弹</li>
+                    <li>🔥 <strong>爽快</strong>：5连击触发特效音</li>
+                </div>
+                
+                <button id="start-btn" class="btn" onclick="initGame()" disabled>
+                    资源加载中... 0%
+                </button>
+            </div>
+
+            <div id="game-over-screen" class="overlay-layer">
+                <h2>游戏结束</h2>
+                <div>最终得分</div>
+                <div id="final-score" style="font-size:48px; font-weight:bold; margin-bottom:30px;">0</div>
+                <button class="btn" onclick="restartGame()">再来一次</button>
+            </div>
+
+            <div id="win-screen" class="overlay-layer">
+                <h2>🎉 恭喜神图达成！</h2>
+                <div>太强了！最终得分</div>
+                <div id="win-score" style="font-size:56px; font-weight:bold; color:#d32f2f; margin: 20px 0;">0</div>
+                <div style="font-size:14px; margin-bottom:30px;">(所有球体已解锁)</div>
+                <button class="btn" style="background:#d32f2f; box-shadow:0 6px 0 #b71c1c;" onclick="restartGame()">再来亿局</button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const fileExtension = ".jpg"; 
+        const audioExtension = ".mp3"; 
+        
+        // ======== 资源预加载逻辑 ========
+        const imageAssets = [0,1,2,3,4,5,6,7,8,9,10,11].map(i => i + fileExtension);
+        const audioAssets = ['drop.mp3', 'merge.mp3', 'bomb.mp3', '12.mp3', '13.mp3', '14.mp3', '15.mp3', '16.mp3'];
+        const totalAssets = imageAssets.length + audioAssets.length;
+        let loadedCount = 0;
+
+        function updateLoadingProgress() {
+            loadedCount++;
+            const percent = Math.floor((loadedCount / totalAssets) * 100);
+            const btn = document.getElementById('start-btn');
+            if (btn) {
+                btn.innerText = `资源加载中... ${percent}%`;
+                if (loadedCount >= totalAssets) {
+                    btn.innerText = "开始挑战";
+                    btn.removeAttribute('disabled');
+                }
+            }
+        }
+
+        function preloadResources() {
+            imageAssets.forEach(src => {
+                const img = new Image();
+                img.src = src;
+                img.onload = updateLoadingProgress;
+                img.onerror = updateLoadingProgress; 
+            });
+
+            audioAssets.forEach(src => {
+                const audio = new Audio();
+                audio.src = src;
+                audio.preload = 'auto'; 
+                audio.onloadedmetadata = updateLoadingProgress;
+                audio.onerror = updateLoadingProgress;
+                setTimeout(() => { if(audio.readyState < 1) {} }, 2000);
+            });
+        }
+
+        window.onload = function() {
+            preloadResources();
+        };
+
+        const DEADLINE_Y = 100; 
+        
+        const fruitConfig = [
+            { radius: 11 }, { radius: 17 }, { radius: 22 }, { radius: 29 }, 
+            { radius: 36 }, { radius: 43 }, { radius: 50 }, { radius: 59 }, 
+            { radius: 68 }, { radius: 77 }, { radius: 88 }, { radius: 100 } 
+        ];
+
+        const Sound = {
+            ctx: null,
+            victoryAudio: null,
+            init: function() {
+                if (!this.ctx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AC();
+                }
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+            },
+            play: function(type, level) {
+                if(!this.ctx) return;
+                let src = type + audioExtension;
+                if(type === 'merge' && level !== undefined) src = level + audioExtension;
+                
+                const audio = new Audio(src);
+                audio.volume = 0.8;
+                if (type === 'merge' && level >= 12 && level <= 16) {
+                    if (this.victoryAudio) {
+                        this.victoryAudio.pause();
+                        this.victoryAudio.currentTime = 0;
+                    }
+                    this.victoryAudio = audio;
+                }
+                const p = audio.play();
+                if(p !== undefined) { p.catch(() => this.playSynth(type)); }
+            },
+            stopVictorySound: function() {
+                if (this.victoryAudio) {
+                    this.victoryAudio.pause();
+                    this.victoryAudio.currentTime = 0;
+                    this.victoryAudio = null;
+                }
+            },
+            playSynth: function(type) {
+                if(!this.ctx) return;
+                const t = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const g = this.ctx.createGain();
+                osc.connect(g); g.connect(this.ctx.destination);
+                
+                if (type === 'drop') {
+                    osc.frequency.setValueAtTime(600, t); osc.frequency.expRampToValue(100, t+0.1);
+                    g.gain.setValueAtTime(0.2, t); g.gain.expRampToValue(0.01, t+0.1);
+                    osc.start(t); osc.stop(t+0.1);
+                } else if (type === 'merge') {
+                    osc.frequency.setValueAtTime(400, t); osc.frequency.expRampToValue(800, t+0.1);
+                    g.gain.setValueAtTime(0.2, t); g.gain.expRampToValue(0.01, t+0.15);
+                    osc.start(t); osc.stop(t+0.15);
+                } else if (type === 'bomb') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(100, t); osc.frequency.expRampToValue(10, t+0.3);
+                    g.gain.setValueAtTime(0.5, t); g.gain.expRampToValue(0.01, t+0.3);
+                    osc.start(t); osc.stop(t+0.3);
+                } else if (type === 'reward') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(800, t); 
+                    osc.frequency.linearRampToValueAtTime(1200, t+0.1);
+                    g.gain.setValueAtTime(0.3, t); g.gain.linearRampToValueAtTime(0, t+0.3);
+                    osc.start(t); osc.stop(t+0.3);
+                }
+            }
+        };
+        AudioParam.prototype.expRampToValue = AudioParam.prototype.exponentialRampToValueAtTime;
+
+        // ================= 游戏引擎 =================
+        const Engine = Matter.Engine, Runner = Matter.Runner, World = Matter.World, 
+              Bodies = Matter.Bodies, Events = Matter.Events, Query = Matter.Query;
+
+        const engine = Engine.create();
+        const world = engine.world;
+        const container = document.getElementById('game-area');
+        const scoreEl = document.getElementById('score-board');
+        const nextImgEl = document.getElementById('next-img');
+        const bombBtn = document.getElementById('bomb-btn');
+        const bombCountEl = document.getElementById('bomb-count');
+
+        let score = 0;
+        let targetScore = 0;
+        let isGameOver = false;
+        let isGameStarted = false;
+        let hasWon = false;
+        
+        let bombMode = false;
+        let bombLeft = 5;
+        const MAX_BOMBS = 10;
+        let nextFruitLevel = 0;
+
+        let width = 400; 
+        let height = 750;
+
+        let ground, leftWall, rightWall;
+
+        const runner = Runner.create();
+        const bodiesDomMap = new Map();
+
+        function updateScore(add) {
+            targetScore += add;
+            anime({
+                targets: { val: score },
+                val: targetScore,
+                round: 1,
+                duration: 500,
+                easing: 'easeOutQuad',
+                update: function(anim) {
+                    score = anim.animations[0].currentValue;
+                    scoreEl.innerText = score;
+                }
+            });
+            scoreEl.style.transform = "scale(1.2)";
+            setTimeout(() => scoreEl.style.transform = "scale(1)", 150);
+        }
+
+        function refreshNextPreview() {
+            nextFruitLevel = Math.floor(Math.random() * 5);
+            nextImgEl.src = nextFruitLevel + fileExtension;
+            nextImgEl.onerror = () => nextImgEl.src = ""; 
+        }
+
+        function createFruit(x, y, level, isSensor = false) {
+            const radius = fruitConfig[level].radius;
+            const body = Bodies.circle(x, y, radius, {
+                isSensor: isSensor, isStatic: isSensor, 
+                restitution: 0.2, friction: 0.1,
+                label: isSensor ? 'preview' : 'fruit', customLevel: level 
+            });
+
+            const div = document.createElement('div');
+            div.className = 'fruit-dom';
+            div.style.width = (radius * 2) + 'px';
+            div.style.height = (radius * 2) + 'px';
+            
+            const img = document.createElement('img');
+            img.src = level + fileExtension;
+            img.onerror = function() { div.style.background = `hsl(${level * 30}, 70%, 70%)`; img.style.display='none'; }
+            div.appendChild(img);
+            container.appendChild(div);
+
+            if (!isSensor) { World.add(world, body); }
+            const fruitObj = { body: body, element: div };
+            if (!isSensor) { bodiesDomMap.set(body.id, fruitObj); }
+            return fruitObj;
+        }
+
+        let dangerTimer = 0; 
+        const deadlineEl = document.getElementById('deadline');
+        Events.on(engine, 'afterUpdate', () => {
+            if(isGameOver || !isGameStarted || hasWon) return;
+            let isDanger = false;
+            bodiesDomMap.forEach((obj) => {
+                const body = obj.body; const div = obj.element;
+                const r = fruitConfig[body.customLevel].radius;
+                div.style.transform = `translate(${body.position.x - r}px, ${body.position.y - r}px) rotate(${body.angle}rad)`;
+                
+                if (!body.isSensor && body.speed < 1 && (body.position.y - r) < DEADLINE_Y) isDanger = true;
+            });
+            if (isDanger) {
+                dangerTimer++; deadlineEl.classList.add('deadline-active');
+                if (dangerTimer > 120) endGame();
+            } else {
+                dangerTimer = 0; deadlineEl.classList.remove('deadline-active');
+            }
+        });
+
+        let currentPreview = null;
+        let canDrop = true;
+
+        window.initGame = function() {
+            width = container.clientWidth;
+            height = container.clientHeight;
+            
+            if(ground) World.remove(world, ground);
+            if(leftWall) World.remove(world, leftWall);
+            if(rightWall) World.remove(world, rightWall);
+
+            ground = Bodies.rectangle(width/2, height + 50, width, 100, { isStatic: true });
+            leftWall = Bodies.rectangle(-50, height/2, 100, height * 2, { isStatic: true });
+            rightWall = Bodies.rectangle(width + 50, height/2, 100, height * 2, { isStatic: true });
+            World.add(world, [ground, leftWall, rightWall]);
+
+            Sound.init();
+            document.getElementById('start-screen').style.display = 'none';
+            isGameStarted = true;
+            Runner.run(runner, engine);
+            refreshNextPreview();
+            createPreview();
+        }
+
+        function createPreview() {
+            if(isGameOver || !isGameStarted || hasWon) return;
+            const level = nextFruitLevel;
+            refreshNextPreview();
+            const obj = createFruit(width / 2, 50, level, true);
+            currentPreview = { level: level, radius: fruitConfig[level].radius, element: obj.element, x: width / 2 };
+            updatePreviewPos(width / 2);
+        }
+
+        function updatePreviewPos(x) {
+            if (!currentPreview || isGameOver || hasWon) return;
+            const r = currentPreview.radius;
+            if (x < r) x = r; 
+            if (x > width - r) x = width - r;
+            currentPreview.x = x;
+            currentPreview.element.style.transform = `translate(${x - r}px, ${50 - r}px)`;
+        }
+
+        // 事件监听
+        container.addEventListener('pointerdown', (e) => { e.preventDefault(); if(isGameStarted) handleClick(e); });
+        container.addEventListener('pointermove', (e) => { e.preventDefault(); if(isGameStarted) handleMove(e); });
+        container.addEventListener('pointerup', (e) => { e.preventDefault(); });
+
+        function handleMove(e) {
+            if(bombMode) return;
+            if(canDrop) {
+                const rect = container.getBoundingClientRect();
+                updatePreviewPos(e.clientX - rect.left);
+            }
+        }
+
+        function handleClick(e) {
+            if(isGameOver || hasWon) return;
+            const rect = container.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const clickY = e.clientY - rect.top;
+
+            if (bombMode) {
+                useBomb(clickX, clickY);
+                return;
+            }
+            if (canDrop) {
+                updatePreviewPos(clickX);
+                dropFruit();
+            }
+        }
+
+        function dropFruit() {
+            if (!currentPreview || isGameOver || hasWon) return;
+            Sound.play('drop');
+            const x = currentPreview.x;
+            const level = currentPreview.level;
+            currentPreview.element.remove(); 
+            currentPreview = null;
+            canDrop = false;
+            createFruit(x, 50, level, false);
+            setTimeout(() => { canDrop = true; createPreview(); }, 600);
+        }
+
+        window.toggleBomb = function() {
+            if (isGameOver || hasWon) return;
+            if (!bombMode && bombLeft <= 0) { return; }
+            bombMode = !bombMode;
+            if(bombMode) {
+                bombBtn.classList.add('active');
+                container.style.cursor = "crosshair";
+            } else {
+                bombBtn.classList.remove('active');
+                container.style.cursor = "default";
+            }
+        }
+
+        function useBomb(x, y) {
+            const bodies = Query.point(world.bodies, { x: x, y: y });
+            const target = bodies.find(b => b.label === 'fruit');
+            if (target) {
+                Sound.play('bomb');
+                spawnParticles(target.position.x, target.position.y, 15, '#ff0000');
+                World.remove(world, target);
+                const domObj = bodiesDomMap.get(target.id);
+                if (domObj) { domObj.element.remove(); bodiesDomMap.delete(target.id); }
+                bombLeft--;
+                bombCountEl.innerText = bombLeft;
+                if (bombLeft <= 0) { bombBtn.classList.add('disabled'); }
+                toggleBomb();
+            } else {
+                toggleBomb();
+            }
+        }
+        
+        function gainBomb(amount) {
+            if (bombLeft >= MAX_BOMBS) return; 
+            let actualGain = amount;
+            if (bombLeft + amount > MAX_BOMBS) {
+                actualGain = MAX_BOMBS - bombLeft;
+            }
+            bombLeft += actualGain;
+            bombCountEl.innerText = bombLeft;
+            bombBtn.classList.remove('disabled');
+            Sound.playSynth('reward');
+            showRewardText(`💣 +${amount}`, width / 2, height / 3);
+        }
+
+        let lastMergeTime = 0;
+        let comboCount = 0;
+        let recentSoundTimestamps = [];
+        let lastRewardSoundTime = 0;
+
+        function spawnParticles(x, y, amount, color) {
+            for (let i = 0; i < amount; i++) {
+                const p = document.createElement('div');
+                p.className = 'particle';
+                p.style.backgroundColor = color;
+                p.style.left = x + 'px';
+                p.style.top = y + 'px';
+                container.appendChild(p);
+                const angle = Math.random() * Math.PI * 2;
+                const velocity = Math.random() * 50 + 20;
+                anime({
+                    targets: p,
+                    left: x + Math.cos(angle) * velocity,
+                    top: y + Math.sin(angle) * velocity,
+                    opacity: 0, scale: [1, 0], duration: 600,
+                    easing: 'easeOutExpo', complete: () => p.remove()
+                });
+            }
+        }
+
+        function showComboText(x, y, count) {
+            const el = document.createElement('div');
+            el.className = 'combo-text';
+            el.innerText = 'Combo x' + count + '!';
+            el.style.left = (x - 40) + 'px';
+            el.style.top = (y - 50) + 'px';
+            container.appendChild(el);
+            setTimeout(() => el.remove(), 1000);
+        }
+
+        function showRewardText(text, x, y) {
+            const el = document.createElement('div');
+            el.className = 'reward-text';
+            el.innerText = text;
+            el.style.left = (x - 60) + 'px'; 
+            el.style.top = y + 'px';
+            container.appendChild(el);
+            
+            anime({
+                targets: el,
+                top: y - 100,
+                opacity: [1, 0],
+                duration: 1500,
+                easing: 'easeOutExpo',
+                complete: () => el.remove()
+            });
+        }
+
+        Events.on(engine, 'collisionStart', (event) => {
+            if(isGameOver || hasWon) return; 
+            const pairs = event.pairs;
+            const bodiesToRemove = new Set();
+            const newFruitsToCreate = []; 
+            let hasMerge = false;
+
+            for (let i = 0; i < pairs.length; i++) {
+                const bodyA = pairs[i].bodyA; const bodyB = pairs[i].bodyB;
+                if (bodyA.label === 'fruit' && bodyB.label === 'fruit' && bodyA.customLevel === bodyB.customLevel) {
+                    if (bodiesToRemove.has(bodyA) || bodiesToRemove.has(bodyB)) continue;
+                    bodiesToRemove.add(bodyA); bodiesToRemove.add(bodyB);
+                    const level = bodyA.customLevel;
+                    if (level < fruitConfig.length - 1) {
+                        const newX = (bodyA.position.x + bodyB.position.x) / 2;
+                        const newY = (bodyA.position.y + bodyB.position.y) / 2;
+                        newFruitsToCreate.push({ x: newX, y: newY, level: level + 1 });
+                        
+                        const now = Date.now();
+                        if (now - lastMergeTime < 800) { comboCount++; } else { comboCount = 1; }
+                        lastMergeTime = now;
+                        
+                        if (comboCount > 0) {
+                            if (comboCount % 10 === 0) { gainBomb(3); } else if (comboCount % 5 === 0) { gainBomb(1); }
+                        }
+
+                        updateScore((level + 1) * 2 * comboCount);
+                        const color = `hsl(${level * 30}, 80%, 60%)`;
+                        spawnParticles(newX, newY, 8, color);
+                        if (comboCount > 1) showComboText(newX, newY, comboCount);
+                    }
+                    hasMerge = true;
+                }
+            }
+
+            if (hasMerge && newFruitsToCreate.length > 0) {
+                const now = Date.now();
+                const newLevels = newFruitsToCreate.map(f => f.level).sort((a, b) => b - a);
+                if (newLevels.includes(11) && !hasWon) { winGame(); }
+
+                if (comboCount >= 5 && now - lastRewardSoundTime > 3000) {
+                    Sound.play('merge', 11); lastRewardSoundTime = now; 
+                }
+
+                recentSoundTimestamps = recentSoundTimestamps.filter(t => now - t < 1000);
+                newLevels.forEach(lvl => {
+                    if (recentSoundTimestamps.length < 3) {
+                        Sound.play('merge', lvl); recentSoundTimestamps.push(now); 
+                    }
+                });
+            }
+
+            bodiesToRemove.forEach(body => {
+                World.remove(world, body);
+                const domObj = bodiesDomMap.get(body.id);
+                if (domObj) { domObj.element.remove(); bodiesDomMap.delete(body.id); }
+            });
+
+            newFruitsToCreate.forEach(info => { createFruit(info.x, info.y, info.level, false); });
+        });
+
+        function winGame() {
+            hasWon = true;
+            const randomSoundId = Math.floor(Math.random() * 5) + 12;
+            Sound.play('merge', randomSoundId);
+            setTimeout(() => {
+                document.getElementById('win-score').innerText = score;
+                document.getElementById('win-screen').style.display = 'flex';
+                deadlineEl.classList.remove('deadline-active');
+            }, 800);
+        }
+
+        function endGame() {
+            isGameOver = true;
+            Sound.playSynth('over');
+            document.getElementById('final-score').innerText = score;
+            document.getElementById('game-over-screen').style.display = 'flex';
+            deadlineEl.classList.remove('deadline-active');
+        }
+
+        window.restartGame = function() {
+            Sound.stopVictorySound();
+            Sound.playSynth('start');
+            bodiesDomMap.forEach((obj) => { World.remove(world, obj.body); obj.element.remove(); });
+            bodiesDomMap.clear();
+            score = 0; targetScore = 0; scoreEl.innerText = 0;
+            isGameOver = false; hasWon = false; dangerTimer = 0;
+            document.getElementById('game-over-screen').style.display = 'none';
+            document.getElementById('win-screen').style.display = 'none'; 
+            if(currentPreview) { currentPreview.element.remove(); currentPreview = null; }
+            canDrop = true; 
+            bombLeft = 5; bombCountEl.innerText = 5; bombMode = false; 
+            bombBtn.classList.remove('active'); bombBtn.classList.remove('disabled');
+            recentSoundTimestamps = []; lastRewardSoundTime = 0; comboCount = 0; 
+            refreshNextPreview(); createPreview();
+        }
+    </script>
+</body>
+</html>
