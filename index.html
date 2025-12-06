@@ -49,13 +49,13 @@
         #header {
             position: relative; 
             width: 100%;
-            height: 80px; /* 稍微增高一点，容纳顶部元素 */
+            height: 80px;
             padding-top: 15px; 
             text-align: center;
             color: #5d4037; 
             z-index: 20; 
             flex-shrink: 0; 
-            pointer-events: none; /* 让头部不阻挡点击，但里面的按钮需要开启 */
+            pointer-events: none;
         }
 
         h1 { margin: 0; font-size: 20px; text-shadow: 1px 1px 0 rgba(255,255,255,0.5); opacity: 0.8; }
@@ -69,15 +69,14 @@
         /* ============ 左上角：下一个提示 ============ */
         #next-fruit-panel {
             position: absolute; 
-            top: 15px; 
-            left: 15px; /* 放在左边 */
+            top: 15px; left: 15px;
             width: 60px; height: 70px;
             background: rgba(255, 255, 255, 0.9);
             border: 2px solid #5d4037; border-radius: 10px;
             display: flex; flex-direction: column;
             align-items: center; justify-content: center;
             z-index: 30; 
-            pointer-events: auto; /* 允许交互(虽然这个只是展示) */
+            pointer-events: auto;
             box-shadow: 0 4px 6px rgba(0,0,0,0.1);
         }
         #next-label { font-size: 10px; color: #5d4037; margin-bottom: 2px; font-weight: bold; }
@@ -86,8 +85,7 @@
         /* ============ 右上角：炸弹按钮 ============ */
         #bomb-btn {
             position: absolute; 
-            top: 15px; 
-            right: 15px; /* 放在右边 */
+            top: 15px; right: 15px;
             width: 60px; height: 60px;
             background: #333; border: 3px solid #fff;
             border-radius: 50%;
@@ -117,13 +115,10 @@
             position: relative;
             width: 95%; 
             max-width: 400px;
-            flex: 1; /* 自动占满剩余空间 */
+            flex: 1;
             min-height: 0; 
-            
-            /* 底部留出安全距离即可 */
             margin: 0 0 20px 0; 
             margin-bottom: calc(20px + env(safe-area-inset-bottom));
-
             border: 4px solid #5d4037;
             background-color: #fff8f0;
             border-radius: 12px;
@@ -267,13 +262,27 @@
 
     <script>
         const fileExtension = ".jpg"; 
-        const audioExtension = ".mp3"; 
         
-        // ======== 资源预加载逻辑 ========
+        // ======== 修改后的音频系统：AudioBuffer 预加载 ========
+        // 定义需要加载的音频清单
+        const audioList = [
+            { key: 'drop', src: 'drop.mp3' },
+            { key: 'merge', src: 'merge.mp3' },
+            { key: 'bomb', src: 'bomb.mp3' },
+            // 胜利/特殊音效
+            { key: '12', src: '12.mp3' },
+            { key: '13', src: '13.mp3' },
+            { key: '14', src: '14.mp3' },
+            { key: '15', src: '15.mp3' },
+            { key: '16', src: '16.mp3' }
+        ];
+
         const imageAssets = [0,1,2,3,4,5,6,7,8,9,10,11].map(i => i + fileExtension);
-        const audioAssets = ['drop.mp3', 'merge.mp3', 'bomb.mp3', '12.mp3', '13.mp3', '14.mp3', '15.mp3', '16.mp3'];
-        const totalAssets = imageAssets.length + audioAssets.length;
+        const totalAssets = imageAssets.length + audioList.length;
         let loadedCount = 0;
+        
+        // 用于存储解码后的音频数据
+        const audioBuffers = {};
 
         function updateLoadingProgress() {
             loadedCount++;
@@ -288,7 +297,12 @@
             }
         }
 
+        // 修改后的资源加载函数
         function preloadResources() {
+            // 1. 初始化 AudioContext (此时可能是 suspended 状态)
+            Sound.init();
+
+            // 2. 加载图片
             imageAssets.forEach(src => {
                 const img = new Image();
                 img.src = src;
@@ -296,13 +310,22 @@
                 img.onerror = updateLoadingProgress; 
             });
 
-            audioAssets.forEach(src => {
-                const audio = new Audio();
-                audio.src = src;
-                audio.preload = 'auto'; 
-                audio.onloadedmetadata = updateLoadingProgress;
-                audio.onerror = updateLoadingProgress;
-                setTimeout(() => { if(audio.readyState < 1) {} }, 2000);
+            // 3. 使用 Fetch 加载音频并解码
+            audioList.forEach(item => {
+                fetch(item.src)
+                    .then(response => {
+                        if (!response.ok) throw new Error("File not found");
+                        return response.arrayBuffer();
+                    })
+                    .then(arrayBuffer => Sound.ctx.decodeAudioData(arrayBuffer))
+                    .then(decodedAudio => {
+                        audioBuffers[item.key] = decodedAudio;
+                        updateLoadingProgress();
+                    })
+                    .catch(e => {
+                        console.warn("音频加载失败, 将使用合成音效:", item.src);
+                        updateLoadingProgress(); // 即使失败也算完成，避免卡在Loading
+                    });
             });
         }
 
@@ -318,40 +341,79 @@
             { radius: 68 }, { radius: 77 }, { radius: 88 }, { radius: 100 } 
         ];
 
+        // ======== 修改后的 Sound 对象 ========
         const Sound = {
             ctx: null,
-            victoryAudio: null,
+            victoryAudioNode: null, // 用于记录长音乐节点，以便停止
+
             init: function() {
                 if (!this.ctx) {
                     const AC = window.AudioContext || window.webkitAudioContext;
                     this.ctx = new AC();
                 }
-                if (this.ctx.state === 'suspended') this.ctx.resume();
             },
+
+            // 关键：在用户点击开始时调用，解锁 iOS 音频
+            resumeContext: function() {
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            },
+
             play: function(type, level) {
                 if(!this.ctx) return;
-                let src = type + audioExtension;
-                if(type === 'merge' && level !== undefined) src = level + audioExtension;
-                
-                const audio = new Audio(src);
-                audio.volume = 0.8;
-                if (type === 'merge' && level >= 12 && level <= 16) {
-                    if (this.victoryAudio) {
-                        this.victoryAudio.pause();
-                        this.victoryAudio.currentTime = 0;
+
+                // 确定 key
+                let key = type;
+                if (type === 'merge' && level !== undefined) {
+                    // 如果是大球合并且有对应的音频文件
+                    if (level >= 12 && audioBuffers[level.toString()]) {
+                        key = level.toString();
                     }
-                    this.victoryAudio = audio;
                 }
-                const p = audio.play();
-                if(p !== undefined) { p.catch(() => this.playSynth(type)); }
+
+                const buffer = audioBuffers[key];
+
+                if (buffer) {
+                    // 如果是播放特殊长音乐，先停止之前的
+                    if (['12','13','14','15','16'].includes(key)) {
+                        this.stopVictorySound();
+                    }
+
+                    const source = this.ctx.createBufferSource();
+                    source.buffer = buffer;
+                    
+                    const gainNode = this.ctx.createGain();
+                    gainNode.gain.value = 0.8; // 音量
+
+                    source.connect(gainNode);
+                    gainNode.connect(this.ctx.destination);
+                    
+                    source.start(0);
+
+                    // 如果是特殊音乐，保存引用
+                    if (['12','13','14','15','16'].includes(key)) {
+                        this.victoryAudioNode = source;
+                    }
+
+                } else {
+                    // 如果文件没加载到，使用合成器回退
+                    if (['drop', 'merge', 'bomb'].includes(type)) {
+                        this.playSynth(type);
+                    }
+                }
             },
+
             stopVictorySound: function() {
-                if (this.victoryAudio) {
-                    this.victoryAudio.pause();
-                    this.victoryAudio.currentTime = 0;
-                    this.victoryAudio = null;
+                if (this.victoryAudioNode) {
+                    try {
+                        this.victoryAudioNode.stop();
+                    } catch(e) {}
+                    this.victoryAudioNode = null;
                 }
             },
+
+            // 合成器 fallback（无变化）
             playSynth: function(type) {
                 if(!this.ctx) return;
                 const t = this.ctx.currentTime;
@@ -381,7 +443,11 @@
                 }
             }
         };
-        AudioParam.prototype.expRampToValue = AudioParam.prototype.exponentialRampToValueAtTime;
+        // 兼容旧版API
+        if (typeof AudioParam.prototype.expRampToValue === 'undefined') {
+            AudioParam.prototype.expRampToValue = AudioParam.prototype.exponentialRampToValueAtTime;
+        }
+
 
         // ================= 游戏引擎 =================
         const Engine = Matter.Engine, Runner = Matter.Runner, World = Matter.World, 
@@ -486,6 +552,9 @@
         let canDrop = true;
 
         window.initGame = function() {
+            // 关键：用户点击开始时，恢复 AudioContext，确保 iOS 有声
+            Sound.resumeContext();
+
             width = container.clientWidth;
             height = container.clientHeight;
             
@@ -498,7 +567,6 @@
             rightWall = Bodies.rectangle(width + 50, height/2, 100, height * 2, { isStatic: true });
             World.add(world, [ground, leftWall, rightWall]);
 
-            Sound.init();
             document.getElementById('start-screen').style.display = 'none';
             isGameStarted = true;
             Runner.run(runner, engine);
@@ -703,6 +771,7 @@
                 if (newLevels.includes(11) && !hasWon) { winGame(); }
 
                 if (comboCount >= 5 && now - lastRewardSoundTime > 3000) {
+                    // 连击奖励音效
                     Sound.play('merge', 11); lastRewardSoundTime = now; 
                 }
 
